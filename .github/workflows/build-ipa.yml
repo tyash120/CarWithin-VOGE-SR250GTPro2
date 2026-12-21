@@ -1,0 +1,80 @@
+name: Build unsigned IPA
+
+# 手动触发；也可 push 到 main 时触发
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 构建说明要求：公开未签名构建必须使用固定 Bundle ID
+      - name: Generate Xcode project
+        run: python3 Tools/generate_project.py TDS_BUNDLE_IDENTIFIER=com.hanlinzhou.SameDeviceCarPlayPoC
+
+      - name: Show project
+        run: xcodebuild -list -project TDSCarKit.xcodeproj
+
+      - name: Build (unsigned, iphoneos Release)
+        run: |
+          xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build/ci
+
+      - name: Locate app bundle
+        id: app
+        run: |
+          APP=$(find build/ci/Build/Products -name "TDSCarKit.app" -type d | head -1)
+          APP_ABS=$(cd "$APP" && pwd)   # 转绝对路径，后续步骤 cd 到别处也不受影响
+          echo "path=$APP_ABS" >> "$GITHUB_OUTPUT"
+          ls -la "$APP_ABS"
+
+      # MFi 三件套：CI 时从上游 fork 的 Release IPA 提取（不进 git，避免公开仓库泄漏凭据文件）
+      - name: Stage MFi identity files
+        run: |
+          set -e
+          APP="${{ steps.app.outputs.path }}"   # 绝对路径
+          echo "APP=$APP"
+          test -d "$APP" || { echo "app bundle 不存在"; exit 1; }
+          curl -sSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 300 \
+            -o /tmp/voge-release.ipa \
+            "https://github.com/lsyhhh-blip/CarWithin-VOGE-SR250GTPro2/releases/download/v1.0.9-voge-r7/CarWithin-VOGE-1.0.9-SR250GTPro2-r7-unsigned.ipa"
+          ls -la /tmp/voge-release.ipa
+          file /tmp/voge-release.ipa
+          rm -rf /tmp/ipax && mkdir -p /tmp/ipax
+          # 用 -d 指定目标目录，全程不 cd，$APP 相对/绝对都安全
+          unzip -oq /tmp/voge-release.ipa -d /tmp/ipax \
+            "Payload/TDSCarKit.app/certificate.p7b" \
+            "Payload/TDSCarKit.app/leaf.cer" \
+            "Payload/TDSCarKit.app/private.x963"
+          SRC="/tmp/ipax/Payload/TDSCarKit.app"
+          for f in certificate.p7b leaf.cer private.x963; do
+            test -f "$SRC/$f" || { echo "缺少 $f"; ls -laR /tmp/ipax | head -20; exit 1; }
+            cp "$SRC/$f" "$APP/"
+          done
+          ls -la "$APP" | grep -E "p7b|cer|x963"
+
+      - name: Package unsigned IPA
+        run: |
+          APP="${{ steps.app.outputs.path }}"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qr "CarWithin-VOGE-1.0.9-SR250GTPro2-tyash-fix-unsigned.ipa" Payload
+          sha256sum "CarWithin-VOGE-1.0.9-SR250GTPro2-tyash-fix-unsigned.ipa" > SHA256SUM.txt
+          unzip -l "CarWithin-VOGE-1.0.9-SR250GTPro2-tyash-fix-unsigned.ipa" | tail -5
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: CarWithin-tyash-fix-unsigned-ipa
+          path: |
+            CarWithin-VOGE-1.0.9-SR250GTPro2-tyash-fix-unsigned.ipa
+            SHA256SUM.txt
+          if-no-files-found: error
+          retention-days: 30

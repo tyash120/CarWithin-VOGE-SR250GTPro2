@@ -4,6 +4,8 @@ import Foundation
 enum MotorcycleProfile: String, CaseIterable {
     case cfmoto700MT, cfmoto800MT, cfmoto800MTX, cfmoto675SRR, benelliTRK, vogeDS800X, zontes368E, zontes368G, zontes703RR, qjSRT550
     case kove625X, moriniXCape1200, kove450Rally, kove800X, shouqu, koveInstrument, ns150la, sundiroNS125LA, ns150gx25, wuyangNWG150, nwt150Pro2025
+    /// 无极 26 款 SR250GT Pro 二代：VOGE 专属会话，画面 1024×500，其余参数沿用 DS625X 7 寸。
+    case vogeSR250GTPro2
     case zongshenRT150E, kove450RRManIsland2, shouqu5, shouqu62, shouqu5JPEG, ufr150vvl
 
     case kove650, qjSaisai600RS, cfmoto500SR, vogeSR150C, kove800XEasyConn, kove800XTravel24, kove450R, kove450RR, kove450RRHighPerf
@@ -52,7 +54,8 @@ enum MotorcycleProfile: String, CaseIterable {
             .cfmoto500SR: "春风 500SR", .vogeSR150C: "无极 SR150C",
             .kove800XHard: "凯越 800X 硬汉", .kove800XEasyConn: "凯越 800X（23 款旅行版）", .kove800XTravel24: "凯越 800X（24 款旅行版）",
             .kove450R: "凯越 450R（曼岛一代）", .kove450RR: "凯越 450RR（曼岛二代）",
-            .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL"]
+            .kove450RRHighPerf: "凯越 450RR 高性能版", .kove450RRManIsland2: "凯越 450RR 曼岛Ⅱ", .ufr150vvl: "豪爵 UFR150 VVL",
+            .vogeSR250GTPro2: "无极 26款 SR250GT Pro 二代"]
         return CWL(names[self]!)
     }
     var isExperimental: Bool {
@@ -105,6 +108,7 @@ enum MotorcycleProfile: String, CaseIterable {
 
     var width: Int {
         if let canvas = motoplayInitialCanvas { return canvas.width }
+        if self == .vogeSR250GTPro2 { return 1024 }
         if self == .wuyangNWF150 { return 600 }
         if self == .storr500 { return 480 }
         if self == .vogeDS625X { return Self.qjSaisai600RS.width }
@@ -121,6 +125,7 @@ enum MotorcycleProfile: String, CaseIterable {
     }
     var height: Int {
         if let canvas = motoplayInitialCanvas { return canvas.height }
+        if self == .vogeSR250GTPro2 { return 500 }
         if self == .wuyangNWF150 { return 726 }
         if self == .storr500 { return 624 }
         if self == .vogeDS625X { return Self.qjSaisai600RS.height }
@@ -158,6 +163,12 @@ enum MotorcycleProfile: String, CaseIterable {
     var usesEryaPorts: Bool { transport == .erya || transport == .kove450RRH264 }
     var byteCatBLE: Bool { self == .kove450Rally }
     var detail: String {
+        if self == .vogeDS625X {
+            return CWL("VOGE 专属会话 · H.264 · 1024×608 · 30 FPS · 4.0 Mbit/s · 实际尺寸以仪表 0x20020 为准")
+        }
+        if self == .vogeSR250GTPro2 {
+            return CWL("VOGE 专属会话 · H.264 · 1024×500 · 30 FPS · 4.0 Mbit/s · 实际尺寸以仪表 0x20020 为准")
+        }
         if self == .shouqu62 { return "H.264 · TCP 10920" }
         if self == .shouqu5JPEG { return "JPEG · TCP 10710" }
         if shouquVideoSize != nil { return CWL("H.264 · 跟随仪表尺寸") }
@@ -174,6 +185,9 @@ enum MotorcycleProfile: String, CaseIterable {
         }
     }
     var instructions: String {
+        if self == .vogeSR250GTPro2 {
+            return CWL("协议与 DS625X 一致（VogeConnection），画面按本车型尺寸输出。三步：① iPhone 在系统设置里连上仪表广播的 Wi-Fi；② 仪表打开「手机互联」页面；③ 回来启动 CarPlay。IP 留空按本机网段 .1 推断。")
+        }
         if self == .wuyangNWF150 { return CWL("打开智能扶手版仪表互联页面，加入仪表 Wi-Fi，结束原厂 App 投屏，再启动 CarPlay。此档使用 600×726 竖屏画布。") }
         if self == .storr500 { return CWL("加入仪表 Wi-Fi，打开仪表投屏页面后启动 CarPlay。480×638 面板按 480×624 竖屏输出。") }
         if self == .vogeDS625X { return CWL("退出咕咕行投屏，打开仪表的手机互联页面，连接仪表 Wi-Fi 后启动 CarPlay。支持仪表对时，输出尺寸由仪表协商。") }
@@ -242,6 +256,10 @@ enum MotorcycleProfile: String, CaseIterable {
         return profile.pxcVariant == .easyConnLegacy ? nil : profile
     }
     var pxcProfile: CfmotoProfile {
+        if self == .vogeSR250GTPro2 {
+            return .init(width: width, height: height, fps: 30, bitrate: 4_194_304,
+                         label: title, voge: true, vogeAlign: 2)
+        }
         if motoplayInitialCanvas != nil {
             return .init(width: width, height: height, fps: 30, bitrate: 6_000_000,
                          label: title, discoversEasyConn: true, pxcVariant: .easyConnLegacy,

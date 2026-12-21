@@ -149,6 +149,10 @@ D82241C28583A4603932C5D9 = { isa = PBXFileReference; lastKnownFileType = sourcec
 D92B5F9C85296A150E0844E1 = { isa = PBXBuildFile; fileRef = 43E373FACA7D137BB0E474DF; };
 060F57C531851BF81A6A2D68 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/PxcConnection.swift"; sourceTree = "<group>"; };
 1A105685347FC75EEF80FFAE = { isa = PBXBuildFile; fileRef = 060F57C531851BF81A6A2D68; };
+A1B2C3D4E5F60718293A4B5C = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/VogeConnection.swift"; sourceTree = "<group>"; };
+A1B2C3D4E5F60718293A4B5D = { isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5C; };
+A1B2C3D4E5F60718293A4B5E = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/InstrumentVideoSession.swift"; sourceTree = "<group>"; };
+A1B2C3D4E5F60718293A4B5F = { isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5E; };
 354FC70B8CB0A837B12B807B = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/ReceiverConfiguration.swift"; sourceTree = "<group>"; };
 43112985E0A8F7FAAB956A9E = { isa = PBXBuildFile; fileRef = 354FC70B8CB0A837B12B807B; };
 4B70235FFE972F257D61E968 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "App/ReceiverViewController.swift"; sourceTree = "<group>"; };
