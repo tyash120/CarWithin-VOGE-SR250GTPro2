@@ -39,12 +39,18 @@ jobs:
         run: |
           set -e
           APP="${{ steps.app.outputs.path }}"
-          curl -sL -o /tmp/voge-release.ipa \
+          curl -sSL --retry 5 --retry-delay 3 --retry-all-errors --max-time 300 \
+            -o /tmp/voge-release.ipa \
             "https://github.com/lsyhhh-blip/CarWithin-VOGE-SR250GTPro2/releases/download/v1.0.9-voge-r7/CarWithin-VOGE-1.0.9-SR250GTPro2-r7-unsigned.ipa"
-          cd /tmp && rm -rf ipax && mkdir ipax && cd ipax
-          unzip -q /tmp/voge-release.ipa "Payload/TDSCarKit.app/certificate.p7b" \
+          ls -la /tmp/voge-release.ipa
+          file /tmp/voge-release.ipa
+          mkdir -p /tmp/ipax && cd /tmp/ipax && rm -rf Payload
+          unzip -oq /tmp/voge-release.ipa "Payload/TDSCarKit.app/certificate.p7b" \
             "Payload/TDSCarKit.app/leaf.cer" "Payload/TDSCarKit.app/private.x963"
-          find . -type f | while read -r f; do cp "$f" "$APP/"; done
+          for f in certificate.p7b leaf.cer private.x963; do
+            test -f "/tmp/ipax/Payload/TDSCarKit.app/$f" || { echo "缺少 $f"; exit 1; }
+            cp "/tmp/ipax/Payload/TDSCarKit.app/$f" "$APP/"
+          done
           ls -la "$APP" | grep -E "p7b|cer|x963"
 
       - name: Package unsigned IPA
