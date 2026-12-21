@@ -89,6 +89,9 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
     /// 上一次成功送帧的时刻（systemUptime），图像断流看门狗用。
     private var lastFrameAt = ProcessInfo.processInfo.systemUptime
     private var answeredThrough = 0
+    /// 本会话是否已成功把仪表切到投屏页（0x20480）。
+    /// 控制通道重连后不能重发跳页命令，否则仪表会在车机页和投屏页之间反复横跳（闪屏）。
+    private var pageSwitched = false
     private let scheduler = DispatchQueue(label: "CarWithin.voge.scheduler")
 
     /// 回给仪表尺寸的对齐粒度：DS625X 是 16，1024×520 这类面板传 2。
@@ -442,6 +445,18 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         try reply(socket, request.command, payload: Data())
         let result: [String: Any] = ["isOk": true, "errCode": 0, "errMsg": "", "id": sn, "client_set": clientSet]
         try socket.write(TailingProtocol.control(0x201C0, payload: try TailingProtocol.json(result)))
+        // 跳页命令 0x20480 只在首次握手时发一次：
+        // 控制通道重连（仪表回连 10922）会重新走 CHECK_SN，若每次都补发跳页，
+        // 仪表会被反复从车机页拽回投屏页，表现为车机界面与投屏画面来回闪屏。
+        // 这里按会话记忆去重：只要本会话已经跳过页，重连后就不再打扰仪表。
+        condition.lock()
+        let alreadySwitched = pageSwitched
+        pageSwitched = true
+        condition.unlock()
+        if alreadySwitched {
+            log("\(dashboard) SN 校验通过（控制通道重连，跳过重复跳页 0x20480）")
+            return
+        }
         // 不补这一条，仪表会一直停在车机页不跳走。
         try socket.write(TailingProtocol.control(0x20480, payload: try TailingProtocol.json(["page": 1])))
         log("\(dashboard) → SN 校验通过并跳到投屏页")
@@ -449,18 +464,26 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
 
     private func sendTime(_ socket: TailingSocket, _ request: TailingProtocol.Control) throws {
         let now = Date()
-        let milliseconds = Int64(now.timeIntervalSince1970 * 1000)
+        // 字段语义对齐上游 PxcConnection.queryTimeReply()（官方 Carman SDK 口径）：
+        //   time        = UTC 毫秒时间戳（仪表自行按时区换算）
+        //   currentTime = 本地时区毫秒时间戳
+        // 旧实现把 time 硬编码 +28800000（8 小时）且 currentTime 回 UTC，字段语义写反，
+        // 25 款 SR250GT Pro 仪表拿到错误基准后会把车机时钟改错。这里改为按本机真实时区计算。
+        let zone = TimeZone.current
+        let utcMilliseconds = Int64((now.timeIntervalSince1970 * 1000).rounded())
+        let localMilliseconds = utcMilliseconds + Int64(zone.secondsFromGMT(for: now)) * 1000
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.timeZone = zone
         formatter.dateFormat = "dd.MM.yyyy HH:mm:ss:SSS"
         let payload: [String: Any] = [
-            "time": milliseconds + 28_800_000,
-            "currentTime": milliseconds,
-            "currentTimeZone": "Asia/Shanghai",
+            "time": utcMilliseconds,
+            "currentTime": localMilliseconds,
+            "currentTimeZone": zone.identifier,
             "dateTime": formatter.string(from: now)
         ]
         try reply(socket, request.command, payload: try TailingProtocol.json(payload))
+        log("\(dashboard) 已应答时间同步 0x10450：UTC=\(utcMilliseconds) 本地=\(localMilliseconds) 时区=\(zone.identifier)")
     }
 
     private func reply(_ socket: TailingSocket, _ command: UInt32, payload: Data = Data()) throws {
