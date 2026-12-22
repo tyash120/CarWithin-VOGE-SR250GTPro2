@@ -89,9 +89,27 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
     /// 上一次成功送帧的时刻（systemUptime），图像断流看门狗用。
     private var lastFrameAt = ProcessInfo.processInfo.systemUptime
     private var answeredThrough = 0
-    /// 本会话是否已成功把仪表切到投屏页（0x20480）。
-    /// 控制通道重连后不能重发跳页命令，否则仪表会在车机页和投屏页之间反复横跳（闪屏）。
-    private var pageSwitched = false
+    /// 跨会话的跳页记忆：同一轮投屏（含自动重连）只发一次 0x20480。
+    /// 必须放在类型上——每次重连都会新建 VogeConnection 实例，实例变量会跟着归零，
+    /// 7 秒一次的重连循环里就会反复发跳页命令，把仪表页面拽来拽去（实车闪屏根因之一）。
+    private static let pageSwitchLock = NSLock()
+    private static var pageSwitchedThisRun = false
+
+    /// 用户手动发起新一轮投屏时调用：允许新一场会话重新跳页。
+    static func beginNewProjectionRun() {
+        pageSwitchLock.lock()
+        pageSwitchedThisRun = false
+        pageSwitchLock.unlock()
+    }
+
+    /// 取走一次跳页名额：本轮已跳过页就返回 false。
+    private static func claimPageSwitch() -> Bool {
+        pageSwitchLock.lock()
+        defer { pageSwitchLock.unlock() }
+        if pageSwitchedThisRun { return false }
+        pageSwitchedThisRun = true
+        return true
+    }
     private let scheduler = DispatchQueue(label: "CarWithin.voge.scheduler")
 
     /// 回给仪表尺寸的对齐粒度：DS625X 是 16，1024×520 这类面板传 2。
@@ -445,16 +463,12 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         try reply(socket, request.command, payload: Data())
         let result: [String: Any] = ["isOk": true, "errCode": 0, "errMsg": "", "id": sn, "client_set": clientSet]
         try socket.write(TailingProtocol.control(0x201C0, payload: try TailingProtocol.json(result)))
-        // 跳页命令 0x20480 只在首次握手时发一次：
-        // 控制通道重连（仪表回连 10922）会重新走 CHECK_SN，若每次都补发跳页，
-        // 仪表会被反复从车机页拽回投屏页，表现为车机界面与投屏画面来回闪屏。
-        // 这里按会话记忆去重：只要本会话已经跳过页，重连后就不再打扰仪表。
-        condition.lock()
-        let alreadySwitched = pageSwitched
-        pageSwitched = true
-        condition.unlock()
-        if alreadySwitched {
-            log("\(dashboard) SN 校验通过（控制通道重连，跳过重复跳页 0x20480）")
+        // 跳页命令 0x20480 整轮投屏只发一次（跨会话记忆）：
+        // 仪表可能每 7 秒就断开一次会话（Errno 54 循环），自动重连会新建 VogeConnection，
+        // 若每个新实例都补发跳页，仪表会被反复从车机页拽回投屏页 → 持续闪屏。
+        // 只有用户手动重新发起投屏（beginNewProjectionRun）才允许再跳一次。
+        guard Self.claimPageSwitch() else {
+            log("\(dashboard) SN 校验通过（本轮投屏已跳过页，自动重连不再重复跳页 0x20480）")
             return
         }
         // 不补这一条，仪表会一直停在车机页不跳走。
@@ -509,13 +523,19 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
 
     private func startDisplayConfiguration(on socket: TailingSocket) {
         let timer = DispatchSource.makeTimerSource(queue: scheduler)
-        timer.schedule(deadline: .now(), repeating: 6)
+        // 首发延后到媒体协商完成之后：0x20000 命令在协商前就到，若立即下发，
+        // 首包用的是初始尺寸 1024×500，而实际出帧是协商后的 800×480——
+        // 仪表按 1024×500 初始化解码器后收到 800×480 的帧，会解码失败并停止拉帧，
+        // 约 7 秒后主动 RST 整场会话（实车 Errno 54 死循环的直接诱因）。
+        timer.schedule(deadline: .now() + 2, repeating: 6)
         timer.setEventHandler { [weak self] in
             guard let self else { return }
             self.condition.lock()
             let active = !self.closed && self.control === socket
+            // 协商没完成就不发：宁可晚一拍，也不能把错误尺寸喂给仪表。
+            let ready = self.configured
             self.condition.unlock()
-            guard active, let payload = self.displayConfigurationPayload() else { return }
+            guard active, ready, let payload = self.displayConfigurationPayload() else { return }
             do {
                 try socket.write(TailingProtocol.control(0x20020, payload: payload))
             } catch TailingError.closed {
@@ -533,7 +553,7 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         condition.lock()
         let announced = negotiated
         condition.unlock()
-        log("\(dashboard) 每 6 秒下发一次画面参数 \(announced.width)×\(announced.height)")
+        log("\(dashboard) 画面参数定时器就绪：媒体协商完成后按真实尺寸下发（当前 \(announced.width)×\(announced.height)），每 6 秒刷新")
     }
 
     private func startHeartbeat(on socket: TailingSocket) {
@@ -672,8 +692,19 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
             negotiated = PxcConnection.MediaSize(width: width, height: height,
                                                  fps: (1...60).contains(fpsHint) ? fpsHint : 30)
             configured = true
+            let controlSocket = control
             condition.broadcast()
             condition.unlock()
+            // 协商一完成就按真实尺寸补发一次 0x20020，让仪表立刻按正确尺寸配置解码器；
+            // 之后定时器每 6 秒刷新。首包不再抢跑，避免尺寸前后不一致。
+            if let controlSocket, let payload = displayConfigurationPayload() {
+                do {
+                    try controlSocket.write(TailingProtocol.control(0x20020, payload: payload))
+                    log("\(dashboard) 媒体协商完成，已按真实尺寸 \(width)×\(height) 补发画面参数 0x20020")
+                } catch {
+                    log("\(dashboard) 协商后补发画面参数失败：\(error.localizedDescription)（定时器会再发）")
+                }
+            }
             log("\(dashboard) 仪表要求 \(deviceWidth)×\(deviceHeight) encoder=\(wantedEncoder) 码率=\(bitrate)，按本机期望 \(desiredSize.width)×\(desiredSize.height) 裁剪后回 0x0011 → \(width)×\(height)")
 
         case Command.mediaHeartbeat:

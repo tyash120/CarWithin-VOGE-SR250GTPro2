@@ -179,6 +179,9 @@ final class CfmotoOutput {
         func start() {
             let isVoge250RR = profile.pxcVariant == .voge250RR
             let isNWT150 = profile.pxcVariant == .nwt150Pro2025
+            // 用户手动发起的新一轮投屏：重置 VOGE 跳页记忆，允许新一场会话把仪表切到投屏页。
+            // 之后的自动重连（7 秒断线循环）不会再重复发跳页命令。
+            if profile.voge { VogeConnection.beginNewProjectionRun() }
             report("正在连接\(profile.label)仪表…")
             if onNegotiatedCanvas != nil {
                 onLog("\(profile.label) · 已取得本机 Wi-Fi IPv4，开始连接仪表")

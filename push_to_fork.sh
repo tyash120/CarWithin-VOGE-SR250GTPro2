@@ -5,6 +5,7 @@ set -e
 cd "$(dirname "$0")"   # 进入脚本所在目录（仓库根）
 
 REPO="tyash120/CarWithin-VOGE-SR250GTPro2"
+BRANCH="voge-v1.2.2"   # 基于上游 v1.2.2 的 VOGE 适配分支
 
 printf "请粘贴你的 GitHub token（github_pat_ 开头，输入时屏幕不显示）："
 read -s "TOKEN"
@@ -12,13 +13,12 @@ echo ""
 
 [ -n "$TOKEN" ] || { echo "❌ token 为空，退出"; exit 1 }
 
-echo "→ 正在推送到 https://github.com/$REPO ..."
+echo "→ 正在推送 $BRANCH 到 https://github.com/$REPO ..."
 # 用 token 组装临时推送地址，推送后立即清出内存
-git push "https://x-access-token:${TOKEN}@github.com/${REPO}.git" main:main
+# --force：远端内容相同也强制发送一次事件，确保 push 触发重新编译
+git push --force "https://x-access-token:${TOKEN}@github.com/${REPO}.git" "$BRANCH:$BRANCH"
 
 unset TOKEN
 echo ""
-echo "✅ 推送完成！接下来："
-echo "   1. 打开 https://github.com/${REPO}/actions"
-echo "   2. 左侧选「Build unsigned IPA」→ 右侧「Run workflow」"
-echo "   3. 等 10~15 分钟，运行页底部 Artifacts 下载 IPA"
+echo "✅ 推送完成！$BRANCH 已推到你的 fork，Actions 会自动开始编译。"
+echo "   约 5~10 分钟后到 Actions 页看新运行，Artifacts 下载新 IPA。"
