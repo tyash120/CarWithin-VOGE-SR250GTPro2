@@ -35,9 +35,15 @@ jobs:
           # 注意：-parallelizeTargets 是开关型参数（不接受值），要禁用并行就不能写它；
           # -jobs 1 限制并发编译数，降低内存峰值。之前写 -parallelizeTargets NO 会报
           # 「Unknown build action 'NO'」（Xcode 16.4 对参数格式更严格）。
+          #
+          # 关键：v1.2.2 新增 Vendor/OpenCfMotoKit（210 个 Swift 文件，v1.0.9 没有），
+          # Release 默认 Whole Module 编译会把所有文件一次性载入内存，14 GB 的 x64 runner
+          # 直接被撑爆（表现为无 error 行的 Command SwiftCompile failed）。
+          # 改用 Incremental 分批编译，内存峰值大幅下降，对最终产物性能几乎无影响。
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            SWIFT_COMPILATION_MODE=incremental \
             -derivedDataPath build/ci \
             -jobs 1 2>&1 | tee build.log | tail -100
           status=${PIPESTATUS[0]}
