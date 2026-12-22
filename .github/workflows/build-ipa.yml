@@ -8,7 +8,9 @@ on:
 
 jobs:
   build:
-    runs-on: macos-26
+    # 用 Intel x64 机器池：arm64（macos-26）池免费用户排队极难（连续两次 15 分钟未获得机器被取消），
+    # x64 池空闲概率高得多（run #3 实测排队几分钟即开编）。
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
