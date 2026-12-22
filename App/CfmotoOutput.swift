@@ -63,6 +63,9 @@ final class CfmotoOutput {
     func start(localAddress: String, targetAddress: String, phone: TailingPhoneInfo, profile: CfmotoProfile,
                onState: @escaping (String) -> Void, onLog: @escaping (String) -> Void,
                requestKeyframe: @escaping () -> Void, onGiveUp: (() -> Void)? = nil) {
+        // 用户手动发起的新一轮投屏：重置 VOGE 跳页记忆，允许新一场会话把仪表切到投屏页。
+        // 之后的自动重连（7 秒断线循环）不会再重复发跳页命令。
+        if profile.voge { VogeConnection.beginNewProjectionRun() }
         stop()
         let next = Session(queue: queue, localAddress: localAddress, targetAddress: targetAddress,
                            phone: phone, profile: profile,
