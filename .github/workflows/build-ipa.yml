@@ -24,10 +24,21 @@ jobs:
 
       - name: Build (unsigned, iphoneos Release)
         run: |
+          # Intel x64 runner 内存较小，并行编译容易 OOM 静默失败；限制并发避免编译器被杀
+          sysctl -n hw.memsize | awk '{print "runner 内存: " $1/1024/1024/1024 " GB"}'
+          set -o pipefail
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            -derivedDataPath build/ci
+            -derivedDataPath build/ci \
+            -parallelizeTargets NO -jobs 2 2>&1 | tee build.log | tail -200
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            echo "::group::编译错误摘要（定位用）"
+            grep -E "error:|fatal error|Killed|OOM|Segmentation|Command .* failed" build.log | head -60
+            echo "::endgroup::"
+            exit "$status"
+          fi
 
       - name: Locate app bundle
         id: app
