@@ -396,6 +396,18 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
 
         case 0x20000:
             try reply(socket, command)
+            // 仪表一轮会话会回连两条 10922：第一条只跑能力交换/查速率，第二条才发 0x20000
+            // 并承载 SN 校验、心跳、状态轮询。若不把发 0x20000 的这条提升为主控制通道，
+            // control 会停在第一条连接上，画面参数定时器每次唤醒都因「不是当前控制连接」而跳过，
+            // 0x20020 一次都发不出去 → 仪表约 7 秒后判定会话参数失效，RST 全部连接（实车日志验证）。
+            condition.lock()
+            let previous = control
+            control = socket
+            condition.unlock()
+            if let previous, previous !== socket {
+                log("\(dashboard) 0x20000 来自新的控制连接，切换为主控制通道")
+            }
+            startHeartbeatIfNeeded(on: socket)
             startDisplayConfiguration(on: socket)
 
         case 0x30000, 0x33000, 0x34000, 0x80000:
@@ -589,6 +601,17 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         condition.unlock()
         timer.resume()
         log("\(dashboard) 心跳已启动（4 秒一次 0x70000000）")
+    }
+
+    /// 为主控制通道补一条心跳：0x20000 可能来自新回连的 10922，心跳必须跟着迁移。
+    /// startHeartbeat 内部有「只对当前 control 连接发送」的门禁，旧连接上的定时器会自动停手，
+    /// 所以这里重复启动是安全的——每条连接各自一条，只有命中 control 的那条真正发包。
+    private func startHeartbeatIfNeeded(on socket: TailingSocket) {
+        condition.lock()
+        let isCurrent = control === socket && !closed
+        condition.unlock()
+        guard isCurrent else { return }
+        startHeartbeat(on: socket)
     }
 
     /// 图像通道 5 秒没有成功送帧才重建会话：这是唯一真正会黑屏的情况。
