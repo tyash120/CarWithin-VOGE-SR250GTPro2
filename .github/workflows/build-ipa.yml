@@ -8,7 +8,10 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15
+    # 用 Intel x64 池：arm64 池白天高峰排队 15 分钟拿不到机器（#6/#7/#10/#14 连续四次被取消），
+    # Intel 池空闲率高（run #8/#11/#12 均 1 分钟内开跑）。v1.0.9 代码量小，x64 机器编译无压力
+    # （run #3 用 macos-15 同为 x64 机器，2 分 26 秒编译成功）。
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
