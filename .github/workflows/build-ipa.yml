@@ -8,8 +8,9 @@ on:
 
 jobs:
   build:
-    # macos-15 是 x64 机器（run #3 用它成功编译过 v1.0.9）。排队比 arm64 的 macos-26 快很多。
-    runs-on: macos-15
+    # macos-15（arm64 池）白天高峰排队 15 分钟拿不到机器（run #6/#7/#10 连续三次被取消）。
+    # 先用 macos-15-intel 秒抢机器跑诊断（拿到崩溃日志后针对性修复，再考虑换回大内存池）。
+    runs-on: macos-15-intel
     steps:
       - name: Checkout
         uses: actions/checkout@v4
