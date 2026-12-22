@@ -8,9 +8,8 @@ on:
 
 jobs:
   build:
-    # 用 Intel x64 机器池：arm64（macos-26）池免费用户排队极难（连续两次 15 分钟未获得机器被取消），
-    # x64 池空闲概率高得多（run #3 实测排队几分钟即开编）。
-    runs-on: macos-15-intel
+    # macos-15 是 x64 机器（run #3 用它成功编译过 v1.0.9）。排队比 arm64 的 macos-26 快很多。
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,19 +22,33 @@ jobs:
         run: xcodebuild -list -project TDSCarKit.xcodeproj
 
       - name: Build (unsigned, iphoneos Release)
+        shell: bash
         run: |
-          # Intel x64 runner 内存较小，并行编译容易 OOM 静默失败；限制并发避免编译器被杀
+          # 排查编译器崩溃：打印工具链信息 + 保留崩溃日志
+          echo "=== 工具链信息 ==="
+          xcodebuild -version
+          swift --version
           sysctl -n hw.memsize | awk '{print "runner 内存: " $1/1024/1024/1024 " GB"}'
+          echo "=== 开始编译 ==="
           set -o pipefail
           xcodebuild -project TDSCarKit.xcodeproj -scheme TDSCarKit \
             -configuration Release -sdk iphoneos \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
             -derivedDataPath build/ci \
-            -parallelizeTargets NO -jobs 2 2>&1 | tee build.log | tail -200
+            -parallelizeTargets NO -jobs 1 2>&1 | tee build.log | tail -100
           status=${PIPESTATUS[0]}
           if [ "$status" -ne 0 ]; then
             echo "::group::编译错误摘要（定位用）"
-            grep -E "error:|fatal error|Killed|OOM|Segmentation|Command .* failed" build.log | head -60
+            grep -E "error:|fatal error|Killed|OOM|Segmentation|Command .* failed|crash|Stack dump" build.log | head -60
+            echo "::endgroup::"
+            echo "::group::swift 编译器崩溃日志（若有）"
+            ls -dt ~/Library/Logs/DiagnosticReports/swift* ~/Library/Logs/DiagnosticReports/*.crash 2>/dev/null | head -3 | while read -r f; do
+              echo "--- $f ---"
+              head -40 "$f"
+            done
+            echo "::endgroup::"
+            echo "::group::日志末尾 80 行"
+            tail -80 build.log
             echo "::endgroup::"
             exit "$status"
           fi
