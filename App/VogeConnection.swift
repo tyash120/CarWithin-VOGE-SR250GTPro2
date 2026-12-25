@@ -493,25 +493,18 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         // 记录仪表的原始请求，便于实车排查它到底发了什么、期望什么格式。
         let requestText = String(data: request.payload, encoding: .utf8) ?? ""
         log("\(dashboard) 仪表请求时间同步 0x10450（\(request.payload.count) 字节）：\(requestText.prefix(200))")
-        // 字段语义对齐上游 PxcConnection.queryTimeReply()（官方 Carman SDK 口径）：
-        //   time        = UTC 毫秒时间戳（仪表自行按时区换算）
-        //   currentTime = 本地时区毫秒时间戳
-        // 旧实现把 time 硬编码 +28800000（8 小时）且 currentTime 回 UTC，字段语义写反，
-        // 25 款 SR250GT Pro 仪表拿到错误基准后会把车机时钟改错。这里改为按本机真实时区计算。
+        // ── 不向仪表下发时间，只回一个空应答 ──
+        // 实车现象：无论发什么值，仪表都会把时钟改成 2226/01/01（diagnostics(2)(3).txt 验证：
+        // 手机发出的毫秒值完全正确，仪表仍固定算错，比值恒为 4.4927，且只换 dateTime 格式无效）。
+        // 仪表的 0x10450 请求是 0 字节，不带自己的时间，无法「按仪表当前时间回送」；
+        // 在没抓到咕咕行（仪表真正认可的投屏客户端）的正确应答格式之前，
+        // 唯一能保证「连接后不改时间」的做法就是不携带时间字段：
+        //   - 仍回复 cmd+1，避免仪表因收不到 ACK 而判定会话停摆；
+        //   - 应答体为空 JSON，仪表没有可写入的时间值，时钟保持用户手动校准的状态。
         let zone = TimeZone.current
         let utcMilliseconds = Int64((now.timeIntervalSince1970 * 1000).rounded())
-        let localMilliseconds = utcMilliseconds + Int64(zone.secondsFromGMT(for: now)) * 1000
-        // 不再附带 dateTime 字符串（"dd.MM.yyyy HH:mm:ss:SSS"）。
-        // 实车日志验证：手机发出的 time/currentTime 毫秒值完全正确，仪表仍把时钟改到 2226 年，
-        // 而三套实现里只有 iOS 多发了这个用冒号分隔毫秒的字符串——
-        // 台铃/极核（Android，实车验证正常）与首驱都只发数字字段。仪表固件很可能优先解析了它并出错。
-        let payload: [String: Any] = [
-            "time": utcMilliseconds,
-            "currentTime": localMilliseconds,
-            "currentTimeZone": zone.identifier
-        ]
-        try reply(socket, request.command, payload: try TailingProtocol.json(payload))
-        log("\(dashboard) 已应答时间同步 0x10450：UTC=\(utcMilliseconds) 本地=\(localMilliseconds) 时区=\(zone.identifier)")
+        try reply(socket, request.command, payload: try TailingProtocol.json([:]))
+        log("\(dashboard) 已应答时间同步 0x10450：不携带时间字段（仪表请求 \(request.payload.count) 字节，避免把时钟改到 2226 年）；手机当前 UTC=\(utcMilliseconds) 时区=\(zone.identifier)")
     }
 
     private func reply(_ socket: TailingSocket, _ command: UInt32, payload: Data = Data()) throws {
