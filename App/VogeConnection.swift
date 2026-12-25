@@ -493,18 +493,20 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         // 记录仪表的原始请求，便于实车排查它到底发了什么、期望什么格式。
         let requestText = String(data: request.payload, encoding: .utf8) ?? ""
         log("\(dashboard) 仪表请求时间同步 0x10450（\(request.payload.count) 字节）：\(requestText.prefix(200))")
-        // ── 不向仪表下发时间，只回一个空应答 ──
-        // 实车现象：无论发什么值，仪表都会把时钟改成 2226/01/01（diagnostics(2)(3).txt 验证：
-        // 手机发出的毫秒值完全正确，仪表仍固定算错，比值恒为 4.4927，且只换 dateTime 格式无效）。
-        // 仪表的 0x10450 请求是 0 字节，不带自己的时间，无法「按仪表当前时间回送」；
-        // 在没抓到咕咕行（仪表真正认可的投屏客户端）的正确应答格式之前，
-        // 唯一能保证「连接后不改时间」的做法就是不携带时间字段：
-        //   - 仍回复 cmd+1，避免仪表因收不到 ACK 而判定会话停摆；
-        //   - 应答体为空 JSON，仪表没有可写入的时间值，时钟保持用户手动校准的状态。
+        // ── 完全不应答 0x10450 ──
+        // 实车三轮验证（diagnostics(2)(3)(4).txt）：
+        //   1. 发标准毫秒时间戳        → 仪表改成 2226/01/01
+        //   2. 去掉 dateTime 字符串     → 仍改成 2226/01/01
+        //   3. 回空 JSON（不带时间字段）→ 仍改成 2226/01/01
+        // 结论：仪表只要收到 0x10451 应答包就会触发对时，与内容无关（空包很可能被当成 0）。
+        // 仪表的请求是 0 字节、不带自身时间，无法「按它当前的时间回送」；
+        // 在抓到咕咕行（com.caigetuxun.app.gugu，仪表真正认可的投屏客户端）的正确格式前，
+        // 唯一能保证「连接后不改时间」的做法就是彻底不回这个包。
+        // 实车日志显示：时间应答后 1 秒内仪表就已开始拉帧，并不依赖这个 ACK 的时序，
+        // 预期不回不会停摆（NS125LA 文档提过不回会停摆，VOGE 协议路径不同，以实测为准）。
         let zone = TimeZone.current
         let utcMilliseconds = Int64((now.timeIntervalSince1970 * 1000).rounded())
-        try reply(socket, request.command, payload: try TailingProtocol.json([:]))
-        log("\(dashboard) 已应答时间同步 0x10450：不携带时间字段（仪表请求 \(request.payload.count) 字节，避免把时钟改到 2226 年）；手机当前 UTC=\(utcMilliseconds) 时区=\(zone.identifier)")
+        log("\(dashboard) 时间同步 0x10450 不应答（避免仪表把时钟改到 2226 年）；手机当前 UTC=\(utcMilliseconds) 时区=\(zone.identifier)")
     }
 
     private func reply(_ socket: TailingSocket, _ command: UInt32, payload: Data = Data()) throws {
