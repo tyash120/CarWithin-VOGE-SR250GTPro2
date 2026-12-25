@@ -490,6 +490,9 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
 
     private func sendTime(_ socket: TailingSocket, _ request: TailingProtocol.Control) throws {
         let now = Date()
+        // 记录仪表的原始请求，便于实车排查它到底发了什么、期望什么格式。
+        let requestText = String(data: request.payload, encoding: .utf8) ?? ""
+        log("\(dashboard) 仪表请求时间同步 0x10450（\(request.payload.count) 字节）：\(requestText.prefix(200))")
         // 字段语义对齐上游 PxcConnection.queryTimeReply()（官方 Carman SDK 口径）：
         //   time        = UTC 毫秒时间戳（仪表自行按时区换算）
         //   currentTime = 本地时区毫秒时间戳
@@ -498,15 +501,14 @@ final class VogeConnection: InstrumentVideoSession, @unchecked Sendable {
         let zone = TimeZone.current
         let utcMilliseconds = Int64((now.timeIntervalSince1970 * 1000).rounded())
         let localMilliseconds = utcMilliseconds + Int64(zone.secondsFromGMT(for: now)) * 1000
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = zone
-        formatter.dateFormat = "dd.MM.yyyy HH:mm:ss:SSS"
+        // 不再附带 dateTime 字符串（"dd.MM.yyyy HH:mm:ss:SSS"）。
+        // 实车日志验证：手机发出的 time/currentTime 毫秒值完全正确，仪表仍把时钟改到 2226 年，
+        // 而三套实现里只有 iOS 多发了这个用冒号分隔毫秒的字符串——
+        // 台铃/极核（Android，实车验证正常）与首驱都只发数字字段。仪表固件很可能优先解析了它并出错。
         let payload: [String: Any] = [
             "time": utcMilliseconds,
             "currentTime": localMilliseconds,
-            "currentTimeZone": zone.identifier,
-            "dateTime": formatter.string(from: now)
+            "currentTimeZone": zone.identifier
         ]
         try reply(socket, request.command, payload: try TailingProtocol.json(payload))
         log("\(dashboard) 已应答时间同步 0x10450：UTC=\(utcMilliseconds) 本地=\(localMilliseconds) 时区=\(zone.identifier)")
