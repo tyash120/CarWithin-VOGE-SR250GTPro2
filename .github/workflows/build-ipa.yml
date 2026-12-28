@@ -8,10 +8,11 @@ on:
 
 jobs:
   build:
-    # 用 Intel x64 池：arm64 池白天高峰排队 15 分钟拿不到机器（#6/#7/#10/#14 连续四次被取消），
-    # Intel 池空闲率高（run #8/#11/#12 均 1 分钟内开跑）。v1.0.9 代码量小，x64 机器编译无压力
-    # （run #3 用 macos-15 同为 x64 机器，2 分 26 秒编译成功）。
-    runs-on: macos-15-intel
+    # 2026-12-28：Intel 池也开始抢不到机器（run #19 排队 15 分钟被取消），
+    # 改用 arm64 池 macos-15 试水。编译目标是 iphoneos（手机 arm64），与 runner 架构无关，
+    # 之前 #3 用 macos-15 2 分 26 秒编译成功，v1.0.9 代码量小，arm64 机器无压力。
+    # 若 arm64 也排队超时，两个池都在高峰，只能错峰（深夜/清晨）再跑。
+    runs-on: macos-15
     steps:
       - name: Checkout
         uses: actions/checkout@v4
